@@ -1,13 +1,16 @@
-import asyncio
 from litestar import Litestar, Response, get, post
 from litestar.response.streaming import Stream
 from litestar.openapi.config import OpenAPIConfig
 from litestar.openapi.plugins import ScalarRenderPlugin
 from litestar.middleware import DefineMiddleware
 from litestar.status_codes import HTTP_400_BAD_REQUEST
+from litestar.datastructures import UploadFile
 from assistant import bot_request
 from auth_middleware import User, get_current_user, createJWTToken, JWTAuthMiddleware
 from litestar.di import Provide
+from typing_extensions import Annotated
+from litestar.params import Body
+from litestar.enums import RequestEncodingType
 
 @post("/login", tags=["Public"])
 def login(username: str, email: str) -> dict:
@@ -46,26 +49,26 @@ def russia(user: User) -> dict:
 def china() -> dict:
     return {"message": "Hello, World! Litestar from china"}
 
-@get("/ask-agent", tags=["Public"])
-async def ask_agent(input_text: str) -> Stream:
+@post("/ask-agent", tags=["Public"])
+async def ask_agent(
+    input_text: Annotated[str, Body(media_type=RequestEncodingType.MULTI_PART)],
+    images: Annotated[list[UploadFile] | None, Body(media_type=RequestEncodingType.MULTI_PART)] = None,
+) -> Stream:
     if not input_text:
-         return Stream(content="data: Query parameter 'input_text' is missing.\n\n",
-                       media_type="text/event-stream",
-                       status_code=HTTP_400_BAD_REQUEST)
-    return Stream(content=bot_request(input_text), 
-                  media_type="text/event-stream")
+         return Stream(
+             content="data: Query parameter 'input_text' is missing.\n\n",
+             media_type="text/event-stream",
+             status_code=HTTP_400_BAD_REQUEST,
+         )
 
-@get("/streaming", tags=["Public"])
-async def streaming() -> Stream:
+    return Stream(
+        content=bot_request(input_text, images or []),
+        media_type="text/event-stream",
+    )
 
-    async def event_generator():
-            for i in range(10):
-                yield f"data: Ping {i}\n\n"
-                asyncio.sleep(10)
-    return Stream(content=event_generator(), media_type="text/event-stream")
 
 app = Litestar(
-    route_handlers=[login, logout, russia, china, ask_agent, streaming],
+    route_handlers=[login, logout, russia, china, ask_agent],
     middleware=[DefineMiddleware(JWTAuthMiddleware)],
     openapi_config=OpenAPIConfig(
         title="Litestar Example",
@@ -75,3 +78,11 @@ app = Litestar(
         render_plugins=[ScalarRenderPlugin(path="/docs")],
     ),
 )
+# @get("/streaming", tags=["Public"])
+# async def streaming() -> Stream:
+
+#     async def event_generator():
+#             for i in range(10):
+#                 yield f"data: Ping {i}\n\n"
+#                 asyncio.sleep(10)
+#     return Stream(content=event_generator(), media_type="text/event-stream")
